@@ -577,7 +577,10 @@ class ChatRepository(
                     return@withContext
                 }
                 // The live copy and the inbox copy can arrive at the same moment: handle one.
-                if (!inFlight.add(f.id)) return@withContext
+                // The live copy and the inbox copy at the same moment: the second WAITS its turn
+                // (thrown → the inbox row stays and is retried) instead of counting as handled —
+                // if the first one then failed, the message was gone for good.
+                if (!inFlight.add(f.id)) throw IllegalStateException("message ${f.id.take(8)} already being stored")
                 try {
                 // A photo / video whose file couldn't be downloaded (network hiccup, several at once):
                 // DON'T store it without its file (that was an empty bubble) nor confirm delivery

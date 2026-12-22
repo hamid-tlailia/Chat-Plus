@@ -177,6 +177,12 @@ class ContactsRepository(
         return keys[uid]
     }
 
+    /** Forget [uid]'s cached key and fetch their profile again (their key may have changed). */
+    suspend fun refreshPeerKey(uid: String) {
+        keys.remove(uid)
+        runCatching { withContext(Dispatchers.IO) { fetchProfiles(listOf(uid)) } }
+    }
+
     private fun acceptKey(uid: String, b64: String) {
         val key = runCatching { E2EE.decodePublic(b64) }
             .onFailure { app.zura.DiagLog.record("decodeKey ${uid.take(8)}", it, "len=${b64.length}") }

@@ -1,5 +1,6 @@
 package app.zura.push
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -71,7 +72,9 @@ class MessageNotifier(private val context: Context) {
         if (Push.appVisible && Push.openChatId == chatId) return
         if (duplicate) return // already on screen (from the push) — don't add it or ring again
         ensureChannel()
-        val sender = Person.Builder().setName(title).setKey(senderId).build()
+        // Their profile photo on the notification (it showed only a letter).
+        val photo = avatarOf(senderId)
+        val sender = Person.Builder().setName(title).setKey(senderId).apply { photo?.let { setIcon(androidx.core.graphics.drawable.IconCompat.createWithBitmap(it)) } }.build()
         val me = Person.Builder().setName(context.getString(R.string.app_name)).build()
         // App lock on / locked chat → never reveal who wrote what in the notification shade.
         if ((context.applicationContext as app.zura.ZuraApp).graph.appLock.enabled.value || lockedChat) {
@@ -147,6 +150,16 @@ class MessageNotifier(private val context: Context) {
             .build()
         runCatching { NotificationManagerCompat.from(context).notify(chatId.hashCode(), n) }
     }
+
+    /** A contact's photo for the notification: from the cache, else fetched (≤ 2 s). */
+    private fun avatarOf(uid: String): android.graphics.Bitmap? = runCatching {
+        val g = (context.applicationContext as app.zura.ZuraApp).graph
+        val path = g.session.value?.contacts?.profile(uid)?.avatarPath ?: return null
+        val img = g.avatars.cached(path) ?: kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.withTimeoutOrNull(2_000) { g.avatars.load(path) }
+        }
+        img?.let { it.asAndroidBitmap() }
+    }.getOrNull()
 
     /** A message arrived but stays encrypted until the phone is unlocked. */
     /** "Hamid reacted 😢 to: Hi" — reactions reach you like messages do. */

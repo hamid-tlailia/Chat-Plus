@@ -1,5 +1,6 @@
 package app.zura
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -182,7 +183,11 @@ class MainActivity : ComponentActivity() {
         val open by openScreen.collectAsStateWithLifecycle()
         LaunchedEffect(open) { if (open == OPEN_PEOPLE) { nav.reset(Route.Chats, Route.People, instant = true); openScreen.value = null } }
         LaunchedEffect(session) {
-            session.chats.chats.debounce(2_000).collect { DirectShare.publish(this@MainActivity, it) }
+            session.chats.chats.debounce(2_000).collect { list ->
+                DirectShare.publish(this@MainActivity, list) { path ->
+                    path?.let { p -> (graph.avatars.cached(p) ?: graph.avatars.load(p))?.let { it.asAndroidBitmap() } }
+                }
+            }
         }
         val call by session.calls.ui.collectAsStateWithLifecycle()
         val locked by graph.appLock.locked.collectAsStateWithLifecycle()

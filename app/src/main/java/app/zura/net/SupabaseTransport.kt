@@ -50,6 +50,9 @@ class SupabaseTransport(
     private val peerKey: suspend (String) -> PublicKey?,
     private val scope: CoroutineScope,
 ) {
+    /** Set by the account session: drop a cached key and fetch it again (the contact reinstalled). */
+    var refreshPeerKey: suspend (String) -> Unit = {}
+
     /** Set by the account session; called for every authenticated, decrypted frame. */
     var onFrame: suspend (from: String, frame: Frame) -> Unit = { _, _ -> }
 
@@ -199,7 +202,13 @@ class SupabaseTransport(
             if (seen.size > 2048) synchronized(seen) { repeat(1024) { seen.remove(seen.first()) } }
             // Sender's key not fetchable right now (offline) → keep the row and retry later.
             if (peerKey(r.senderId) == null) { synchronized(seen) { seen.remove(r.id) }; continue }
-            val frame = open(r.senderId, r.payload)
+            // Doesn't decrypt with the key we have: the sender may have a NEW key (reinstall / new
+            // phone). Fetch it again and retry — these rows used to be deleted unread (lost messages).
+            val frame = open(r.senderId, r.payload) ?: run {
+                runCatching { refreshPeerKey(r.senderId) }
+                open(r.senderId, r.payload)
+            }
+            if (frame == null) app.zura.DiagLog.record("inbox", detail = "row ${r.id} from ${r.senderId.take(8)} can't be decrypted — dropped")
             if (frame != null && runCatching { onFrame(r.senderId, frame) }.isFailure) {
                 // Not stored locally (e.g. the phone is locked, so chat keys refuse to work):
                 // leave it on the server, it is processed on the next sync after unlock.

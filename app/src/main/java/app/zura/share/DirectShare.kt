@@ -22,19 +22,35 @@ object DirectShare {
     const val CATEGORY = "app.zura.category.SHARE_TARGET"
     private const val MAX = 4
 
-    fun publish(context: Context, chats: List<ChatMeta>) {
-        val shortcuts = chats.asSequence().filter { it.peerIds.isNotEmpty() || it.pinned }.take(MAX).mapIndexed { rank, c ->
+    /**
+     * [photo]: a contact's profile photo (null → the monogram). The conversation shortcut's icon is
+     * what Android shows on that chat's message notifications, so it must be the real photo.
+     */
+    suspend fun publish(context: Context, chats: List<ChatMeta>, photo: suspend (String?) -> Bitmap? = { null }) {
+        val picked = chats.filter { it.peerIds.isNotEmpty() || it.pinned }.take(MAX)
+        val photos = picked.associate { it.id to runCatching { photo(it.avatarPath) }.getOrNull() }
+        val shortcuts = picked.asSequence().mapIndexed { rank, c ->
             ShortcutInfoCompat.Builder(context, c.id)
                 .setShortLabel(c.title)
                 .setLongLived(true)
                 .setRank(rank)
-                .setIcon(IconCompat.createWithAdaptiveBitmap(monogram(c.title, c.avatarHue)))
+                .setIcon(IconCompat.createWithAdaptiveBitmap(photos[c.id]?.let(::adaptive) ?: monogram(c.title, c.avatarHue)))
                 .setPerson(Person.Builder().setName(c.title).setKey(c.id).build())
                 .setCategories(setOf(CATEGORY))
                 .setIntent(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(MainActivity.EXTRA_CHAT, c.id))
                 .build()
         }.toList()
         runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts) }
+    }
+
+    /** A photo centred in an adaptive-icon canvas (the outer third is masked by the launcher). */
+    private fun adaptive(src: Bitmap): Bitmap {
+        val size = 108 * 2
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val side = minOf(src.width, src.height)
+        val crop = android.graphics.Rect((src.width - side) / 2, (src.height - side) / 2, (src.width + side) / 2, (src.height + side) / 2)
+        Canvas(out).drawBitmap(src, crop, android.graphics.Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
     }
 
     private fun monogram(name: String, hue: Float): Bitmap {

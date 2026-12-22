@@ -68,7 +68,7 @@ class AccountSession(
     }
     val identity = Identity(dir, keys)
     val contacts = ContactsRepository(backend, uid, vault, SecureFile(File(dir, "pins.zs"), keys, "zpins"), scope, SecureFile(File(dir, "contacts.zs"), keys, "zcontacts"))
-    val transport = SupabaseTransport(backend, uid, identity, contacts::peerKey, scope)
+    val transport = SupabaseTransport(backend, uid, identity, contacts::peerKey, scope).also { it.refreshPeerKey = contacts::refreshPeerKey }
     /** Stealth mode for this account (read receipts, typing, last seen; per-contact ghost). */
     val privacy = Privacy(app.getSharedPreferences("zura_priv_$short", android.content.Context.MODE_PRIVATE))
     val chats = ChatRepository(vault, transport, backend, uid, scope, privacy)
